@@ -8,6 +8,17 @@ export function useTodo() {
   const [tasks, setTasks] = useState([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const getErrorMessage = (err) => {
+  if (err?.code === "ACTION_REJECTED") return "Bạn đã từ chối giao dịch.";
+  return (
+    err?.info?.error?.message ||
+    err?.error?.message ||
+    err?.reason ||
+    err?.shortMessage ||
+    err?.message ||
+    "Lỗi không xác định"
+  );
+};
 
   const loadTasks = useCallback(async (c) => {
     const raw = await c.getMyTasks();
@@ -62,13 +73,14 @@ export function useTodo() {
       setStatus("");
     } catch (err) {
       setStatus("Lỗi kết nối: " + (err.shortMessage || err.message));
+      
     }
   }, [loadTasks]);
 
   // Hàm chung để gửi giao dịch ghi dữ liệu
   const run = useCallback(
     async (fn, msg) => {
-      if (!contract) return;
+      if (!contract) return false;
       setBusy(true);
       try {
         setStatus(msg + " (hãy xác nhận trong MetaMask)");
@@ -77,8 +89,11 @@ export function useTodo() {
         await tx.wait();
         await loadTasks(contract);
         setStatus("");
+        return true;
       } catch (err) {
+        console.error(err);
         setStatus("Thất bại: " + (err.shortMessage || err.message));
+        return false;
       } finally {
         setBusy(false);
       }
@@ -87,6 +102,8 @@ export function useTodo() {
   );
 
   const addTask = (content) => run((c) => c.createTask(content), "Đang thêm");
+  const updateTask = (id, content) =>
+    run((c) => c.updateTask(id, content), "Đang sửa");
   const toggleTask = (id) => run((c) => c.toggleTask(id), "Đang cập nhật");
   const deleteTask = (id) => run((c) => c.deleteTask(id), "Đang xóa");
 
@@ -105,5 +122,5 @@ export function useTodo() {
     };
   }, [connect]);
 
-  return { account, tasks, status, busy, connect, addTask, toggleTask, deleteTask };
+  return { account, tasks, status, busy, connect, addTask, updateTask, toggleTask, deleteTask };
 }

@@ -1,4 +1,4 @@
-export const CONTRACT_ADDRESS = "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512";
+export const CONTRACT_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
 
 // Đổi giữa "local" và "sepolia"
 const ACTIVE = "local";
@@ -23,6 +23,7 @@ export const NETWORK = NETWORKS[ACTIVE];
 
 export const ABI = [
   "function createTask(string _content)",
+  "function updateTask(uint256 _id, string _content)",
   "function toggleTask(uint256 _id)",
   "function deleteTask(uint256 _id)",
   "function getMyTasks() view returns (tuple(uint256 id, string content, bool completed, bool deleted, uint256 createdAt)[])",
