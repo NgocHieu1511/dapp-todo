@@ -231,6 +231,15 @@ http://localhost:5173
 - Các giao dịch ghi dữ liệu cần được người dùng xác nhận trên MetaMask.
 - Các tài khoản và ETH được Hardhat cung cấp chỉ phục vụ mục đích thử nghiệm.
 
+### Khi MetaMask báo nonce quá cao trên mạng Hardhat
+
+- Hardhat Node cục bộ không lưu trạng thái ví MetaMask. Khi node được khởi động lại, nonce/activity trong MetaMask có thể thuộc phiên cũ.
+- Frontend không ép nonce thủ công, không chặn khi RPC báo latest/pending khác nhau, và chờ mỗi giao dịch hoàn tất trước khi cho phép gửi giao dịch tiếp theo.
+- Khi Hardhat Local khởi động lại, MetaMask có thể vẫn giữ nonce từ phiên trước. Trước khi chuyển mạng hoặc gửi lại giao dịch, vào MetaMask và chọn Settings → Advanced → Clear activity tab data.
+- Nếu vẫn gặp `Nonce too high`, trong MetaMask vào Settings → Advanced → Clear activity tab data (tên tùy phiên bản) cho mạng local, sau đó reload ứng dụng.
+- Nếu reset activity không có tác dụng, remove mạng Hardhat Local khỏi MetaMask và thêm lại với RPC `http://127.0.0.1:8545`, Chain ID `31337`.
+- Sau khi restart Hardhat Node, cần deploy lại contract và đồng bộ địa chỉ contract với frontend.
+
 ---
 
 ## 9. Kiến thức đạt được

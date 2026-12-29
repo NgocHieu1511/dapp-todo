@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { BrowserProvider, Contract } from "ethers";
 import { CONTRACT_ADDRESS, NETWORK, ABI } from "../config";
 
@@ -8,17 +8,18 @@ export function useTodo() {
   const [tasks, setTasks] = useState([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const sendingRef = useRef(false);
   const getErrorMessage = (err) => {
-  if (err?.code === "ACTION_REJECTED") return "Bạn đã từ chối giao dịch.";
-  return (
-    err?.info?.error?.message ||
-    err?.error?.message ||
-    err?.reason ||
-    err?.shortMessage ||
-    err?.message ||
-    "Lỗi không xác định"
-  );
-};
+    if (err?.code === "ACTION_REJECTED") return "Bạn đã từ chối giao dịch.";
+    return (
+      err?.info?.error?.message ||
+      err?.error?.message ||
+      err?.reason ||
+      err?.shortMessage ||
+      err?.message ||
+      "Lỗi không xác định"
+    );
+  };
 
   const loadTasks = useCallback(async (c) => {
     const raw = await c.getMyTasks();
@@ -80,32 +81,46 @@ export function useTodo() {
   // Hàm chung để gửi giao dịch ghi dữ liệu
   const run = useCallback(
     async (fn, msg) => {
-      if (!contract) return false;
+      if (!contract || sendingRef.current) return false;
+      sendingRef.current = true;
       setBusy(true);
       try {
         setStatus(msg + " (hãy xác nhận trong MetaMask)");
+        // Không ép hoặc chặn nonce thủ công; để MetaMask quản lý nonce cho ví.
         const tx = await fn(contract);
         setStatus("Đang chờ giao dịch vào block...");
-        await tx.wait();
+        await tx.wait(1);
         await loadTasks(contract);
         setStatus("");
         return true;
       } catch (err) {
         console.error(err);
-        setStatus("Thất bại: " + (err.shortMessage || err.message));
+        const detail = getErrorMessage(err);
+        const nonceMismatch =
+          /nonce\s+(too\s+high|too\s+low)|nonce.*mismatch|expected nonce/i.test(detail);
+
+        setStatus(
+          nonceMismatch
+            ? "Nonce của MetaMask bị lệch. Vào MetaMask > Settings > Advanced > Clear activity tab data cho mạng Hardhat Local, rồi tải lại trang."
+            : "Thất bại: " + detail
+        );
         return false;
       } finally {
+        sendingRef.current = false;
         setBusy(false);
       }
     },
     [contract, loadTasks]
   );
 
-  const addTask = (content) => run((c) => c.createTask(content), "Đang thêm");
+  const addTask = (content) =>
+    run((c) => c.createTask(content), "Đang thêm");
   const updateTask = (id, content) =>
     run((c) => c.updateTask(id, content), "Đang sửa");
-  const toggleTask = (id) => run((c) => c.toggleTask(id), "Đang cập nhật");
-  const deleteTask = (id) => run((c) => c.deleteTask(id), "Đang xóa");
+  const toggleTask = (id) =>
+    run((c) => c.toggleTask(id), "Đang cập nhật");
+  const deleteTask = (id) =>
+    run((c) => c.deleteTask(id), "Đang xóa");
 
   // Tự kết nối lại nếu trang đã được cấp quyền trước đó
   useEffect(() => {
