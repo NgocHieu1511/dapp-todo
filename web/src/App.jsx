@@ -5,12 +5,17 @@ import useWallet from "./hooks/useWallet";
 import { useTodo } from "./hooks/useTodo";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { useWorkspaceTask } from "./hooks/useWorkspaceTask";
+import { useActivityHistory } from "./hooks/useActivityHistory";
+import { useNotifications } from "./hooks/useNotifications";
 
 import TaskItem from "./components/TaskItem";
 import WorkspaceManager from "./components/WorkspaceManager";
 import WorkspaceTasks from "./components/WorkspaceTasks";
 import WorkspaceDashboard from "./components/WorkspaceDashboard";
 import WorkspaceMemberDashboard from "./components/WorkspaceMemberDashboard";
+import DeadlineDashboard from "./components/DeadlineDashboard";
+import ActivityHistory from "./components/activity/ActivityHistory";
+import NotificationCenter from "./components/notifications/NotificationCenter";
 
 function App() {
   // ==========================================
@@ -19,13 +24,14 @@ function App() {
 
   const {
     account,
+    provider,
     signer,
     isConnected,
     isCorrectNetwork,
     connectWallet,
     disconnectWallet,
     switchNetwork,
-    walletError,
+    error: walletError,
   } = useWallet();
 
   // ==========================================
@@ -80,7 +86,6 @@ function App() {
     isCorrectNetwork,
   });
 
-  // Workspace đang được chọn
   const [selectedWorkspace, setSelectedWorkspace] = useState(null);
 
   // ==========================================
@@ -109,7 +114,45 @@ function App() {
   });
 
   // ==========================================
-  // 5. LOAD DATA WHEN WALLET CONNECTS
+  // 5. ACTIVITY HISTORY
+  // ==========================================
+
+  const {
+    activities,
+    loading: activityLoading,
+    error: activityError,
+    loadActivities,
+  } = useActivityHistory({
+    provider,
+    workspaceId: selectedWorkspace?.id,
+    isConnected,
+    isCorrectNetwork,
+  });
+
+  // ==========================================
+  // 6. NOTIFICATION SYSTEM
+  // ==========================================
+
+  const {
+    notifications,
+    unreadCount,
+    loading: notificationLoading,
+
+    loadEventNotifications,
+    markAsRead,
+    markAllAsRead,
+    deleteNotification,
+  } = useNotifications({
+    provider,
+    account,
+    workspaceId: selectedWorkspace?.id,
+    tasks: workspaceTasks,
+    isConnected,
+    isCorrectNetwork,
+  });
+
+  // ==========================================
+  // 7. LOAD DATA WHEN WALLET CONNECTS
   // ==========================================
 
   useEffect(() => {
@@ -128,7 +171,7 @@ function App() {
   ]);
 
   // ==========================================
-  // 6. LOAD WORKSPACE TASKS WHEN SELECTED
+  // 8. LOAD WORKSPACE TASKS WHEN SELECTED
   // ==========================================
 
   useEffect(() => {
@@ -151,7 +194,7 @@ function App() {
   ]);
 
   // ==========================================
-  // 7. RESET SELECTED WORKSPACE WHEN WALLET CHANGES
+  // 9. RESET SELECTED WORKSPACE WHEN WALLET CHANGES
   // ==========================================
 
   useEffect(() => {
@@ -159,7 +202,7 @@ function App() {
   }, [account]);
 
   // ==========================================
-  // 8. PERSONAL TODO HANDLERS
+  // 10. PERSONAL TODO HANDLERS
   // ==========================================
 
   const handleAddTask = async (e) => {
@@ -179,19 +222,17 @@ function App() {
   };
 
   // ==========================================
-  // 9. RENDER
+  // 11. RENDER
   // ==========================================
 
   return (
     <div className="min-h-screen bg-gray-100 text-gray-900">
 
-      {/* ======================================
-          HEADER
-      ====================================== */}
-
+      {/* HEADER */}
       <header className="bg-gray-900 text-white shadow-lg">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
 
+          {/* LOGO */}
           <div>
             <h1 className="text-2xl font-bold">
               DApp Todo
@@ -202,6 +243,7 @@ function App() {
             </p>
           </div>
 
+          {/* WALLET + NOTIFICATION */}
           <div className="flex flex-wrap items-center gap-3">
 
             {!isConnected ? (
@@ -213,6 +255,7 @@ function App() {
               </button>
             ) : (
               <>
+                {/* WALLET ADDRESS */}
                 <div className="rounded-lg bg-gray-800 px-4 py-2 text-sm">
                   <span className="text-gray-400">
                     Wallet:
@@ -224,6 +267,7 @@ function App() {
                   </span>
                 </div>
 
+                {/* SWITCH NETWORK */}
                 {!isCorrectNetwork && (
                   <button
                     onClick={switchNetwork}
@@ -233,6 +277,17 @@ function App() {
                   </button>
                 )}
 
+                {/* NOTIFICATION CENTER */}
+                <NotificationCenter
+                  notifications={notifications}
+                  unreadCount={unreadCount}
+                  loading={notificationLoading}
+                  onMarkAsRead={markAsRead}
+                  onMarkAllAsRead={markAllAsRead}
+                  onDelete={deleteNotification}
+                />
+
+                {/* DISCONNECT WALLET */}
                 <button
                   onClick={disconnectWallet}
                   className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium transition hover:bg-red-700"
@@ -245,10 +300,7 @@ function App() {
         </div>
       </header>
 
-      {/* ======================================
-          MAIN CONTENT
-      ====================================== */}
-
+      {/* MAIN CONTENT */}
       <main className="mx-auto max-w-7xl space-y-8 px-6 py-8">
 
         {/* WALLET ERROR */}
@@ -258,10 +310,7 @@ function App() {
           </div>
         )}
 
-        {/* ==================================
-            NOT CONNECTED
-        ================================== */}
-
+        {/* NOT CONNECTED */}
         {!isConnected && (
           <div className="rounded-xl bg-white p-8 text-center shadow">
 
@@ -284,10 +333,7 @@ function App() {
           </div>
         )}
 
-        {/* ==================================
-            WRONG NETWORK
-        ================================== */}
-
+        {/* WRONG NETWORK */}
         {isConnected && !isCorrectNetwork && (
           <div className="rounded-xl border border-yellow-300 bg-yellow-50 p-6">
 
@@ -310,17 +356,11 @@ function App() {
           </div>
         )}
 
-        {/* ==================================
-            APPLICATION
-        ================================== */}
-
+        {/* APPLICATION */}
         {isConnected && isCorrectNetwork && (
           <>
 
-            {/* ==================================
-                1. WORKSPACE MANAGEMENT
-            ================================== */}
-
+            {/* 1. WORKSPACE MANAGEMENT */}
             <section>
               <WorkspaceManager
                 workspaces={workspaces}
@@ -347,21 +387,18 @@ function App() {
               />
             </section>
 
-            {/* ==================================
-                2. WORKSPACE DASHBOARD
-            ================================== */}
-
+            {/* 2. WORKSPACE DASHBOARDS */}
             {selectedWorkspace && (
               <section className="space-y-6">
 
-                {/* Dashboard tổng quan Workspace */}
+                {/* WORKSPACE DASHBOARD */}
                 <WorkspaceDashboard
                   workspace={selectedWorkspace}
                   tasks={workspaceTasks}
                   busy={workspaceTaskBusy}
                 />
 
-                {/* Dashboard thống kê từng thành viên */}
+                {/* MEMBER DASHBOARD */}
                 <WorkspaceMemberDashboard
                   workspace={selectedWorkspace}
                   tasks={workspaceTasks}
@@ -374,13 +411,25 @@ function App() {
                   busy={workspaceTaskBusy}
                 />
 
+                {/* DEADLINE DASHBOARD */}
+                <DeadlineDashboard
+                  workspace={selectedWorkspace}
+                  tasks={workspaceTasks}
+                  busy={workspaceTaskBusy}
+                />
+
+                {/* ACTIVITY HISTORY */}
+                <ActivityHistory
+                  activities={activities}
+                  loading={activityLoading}
+                  error={activityError}
+                  onRefresh={loadActivities}
+                />
+
               </section>
             )}
 
-            {/* ==================================
-                3. WORKSPACE TASKS
-            ================================== */}
-
+            {/* 3. WORKSPACE TASKS */}
             {selectedWorkspace && (
               <section>
                 <WorkspaceTasks
@@ -407,10 +456,7 @@ function App() {
               </section>
             )}
 
-            {/* ==================================
-                4. PERSONAL TODO
-            ================================== */}
-
+            {/* 4. PERSONAL TODO */}
             <section className="rounded-xl bg-white p-6 shadow">
 
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -501,10 +547,7 @@ function App() {
 
       </main>
 
-      {/* ======================================
-          FOOTER
-      ====================================== */}
-
+      {/* FOOTER */}
       <footer className="border-t bg-white py-5 text-center text-sm text-gray-500">
         DApp Todo - Decentralized Task Management
       </footer>

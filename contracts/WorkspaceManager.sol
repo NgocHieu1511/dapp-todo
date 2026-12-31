@@ -4,6 +4,10 @@ pragma solidity ^0.8.28;
 
 contract WorkspaceManager {
 
+    // ============================================
+    // 1. ENUMS
+    // ============================================
+
     enum Role {
         None,
         Member,
@@ -11,12 +15,20 @@ contract WorkspaceManager {
         Owner
     }
 
+    // ============================================
+    // 2. STRUCTS
+    // ============================================
+
     struct Workspace {
         uint256 id;
         string name;
         address owner;
         uint256 createdAt;
     }
+
+    // ============================================
+    // 3. STORAGE
+    // ============================================
 
     uint256 private nextWorkspaceId = 1;
 
@@ -34,6 +46,10 @@ contract WorkspaceManager {
 
     mapping(address => mapping(uint256 => uint256))
         private userWorkspaceIndexPlusOne;
+
+    // ============================================
+    // 4. EXISTING EVENTS
+    // ============================================
 
     event WorkspaceCreated(
         uint256 indexed workspaceId,
@@ -74,6 +90,42 @@ contract WorkspaceManager {
         address indexed newOwner
     );
 
+    // ============================================
+    // 5. ACTIVITY HISTORY
+    // ============================================
+
+    /*
+        Action:
+        1 = WorkspaceCreated
+        2 = WorkspaceRenamed
+        3 = MemberAdded
+        4 = MemberRemoved
+        5 = MemberLeft
+        6 = MemberRoleUpdated
+        7 = OwnershipTransferred
+
+        TargetType:
+        1 = Workspace
+        2 = Member
+        3 = Task (reserved for WorkspaceTaskManager)
+    */
+
+    event ActivityRecorded(
+        uint256 indexed workspaceId,
+        address indexed actor,
+        uint8 indexed action,
+        uint8 targetType,
+        uint256 targetId,
+        address subject,
+        uint256 oldValue,
+        uint256 newValue,
+        string details
+    );
+
+    // ============================================
+    // 6. MODIFIERS
+    // ============================================
+
     modifier workspaceExists(uint256 workspaceId) {
         require(
             workspaces[workspaceId].owner != address(0),
@@ -108,7 +160,9 @@ contract WorkspaceManager {
         _;
     }
 
-    // CREATE WORKSPACE
+    // ============================================
+    // 7. CREATE WORKSPACE
+    // ============================================
 
     function createWorkspace(
         string calldata name
@@ -144,16 +198,32 @@ contract WorkspaceManager {
         userWorkspaceIndexPlusOne[msg.sender][workspaceId] =
             userWorkspaces[msg.sender].length;
 
+        // Existing event
         emit WorkspaceCreated(
             workspaceId,
             msg.sender,
             name
         );
 
+        // Activity history
+        emit ActivityRecorded(
+            workspaceId,
+            msg.sender,
+            1,
+            1,
+            workspaceId,
+            msg.sender,
+            0,
+            0,
+            "Workspace created"
+        );
+
         return workspaceId;
     }
 
-    // ADD MEMBER
+    // ============================================
+    // 8. ADD MEMBER
+    // ============================================
 
     function addMember(
         uint256 workspaceId,
@@ -164,7 +234,10 @@ contract WorkspaceManager {
         workspaceExists(workspaceId)
         onlyAdminOrOwner(workspaceId)
     {
-        require(member != address(0), "Invalid member address");
+        require(
+            member != address(0),
+            "Invalid member address"
+        );
 
         require(
             role == Role.Member || role == Role.Admin,
@@ -195,10 +268,26 @@ contract WorkspaceManager {
         userWorkspaceIndexPlusOne[member][workspaceId] =
             userWorkspaces[member].length;
 
+        // Existing event
         emit MemberAdded(workspaceId, member, role);
+
+        // Activity history
+        emit ActivityRecorded(
+            workspaceId,
+            msg.sender,
+            3,
+            2,
+            0,
+            member,
+            0,
+            uint256(role),
+            "Member added to workspace"
+        );
     }
 
-    // UPDATE MEMBER ROLE
+    // ============================================
+    // 9. UPDATE MEMBER ROLE
+    // ============================================
 
     function updateMemberRole(
         uint256 workspaceId,
@@ -214,19 +303,44 @@ contract WorkspaceManager {
             "Member does not exist"
         );
 
-        require(member != msg.sender, "Cannot change own role");
+        require(
+            member != msg.sender,
+            "Cannot change own role"
+        );
 
         require(
             newRole == Role.Member || newRole == Role.Admin,
             "Invalid new role"
         );
 
+        Role oldRole = memberRoles[workspaceId][member];
+
         memberRoles[workspaceId][member] = newRole;
 
-        emit MemberRoleUpdated(workspaceId, member, newRole);
+        // Existing event
+        emit MemberRoleUpdated(
+            workspaceId,
+            member,
+            newRole
+        );
+
+        // Activity history
+        emit ActivityRecorded(
+            workspaceId,
+            msg.sender,
+            6,
+            2,
+            0,
+            member,
+            uint256(oldRole),
+            uint256(newRole),
+            "Member role updated"
+        );
     }
 
-    // INTERNAL REMOVE MEMBER
+    // ============================================
+    // 10. INTERNAL REMOVE MEMBER
+    // ============================================
 
     function _removeMember(
         uint256 workspaceId,
@@ -240,6 +354,7 @@ contract WorkspaceManager {
             workspaceMembers[workspaceId].length - 1;
 
         if (memberIndex != lastMemberIndex) {
+
             address lastMember =
                 workspaceMembers[workspaceId][lastMemberIndex];
 
@@ -261,6 +376,7 @@ contract WorkspaceManager {
             userWorkspaces[member].length - 1;
 
         if (workspaceIndex != lastWorkspaceIndex) {
+
             uint256 lastWorkspace =
                 userWorkspaces[member][lastWorkspaceIndex];
 
@@ -275,7 +391,9 @@ contract WorkspaceManager {
         delete userWorkspaceIndexPlusOne[member][workspaceId];
     }
 
-    // REMOVE MEMBER
+    // ============================================
+    // 11. REMOVE MEMBER
+    // ============================================
 
     function removeMember(
         uint256 workspaceId,
@@ -309,10 +427,26 @@ contract WorkspaceManager {
 
         _removeMember(workspaceId, member);
 
+        // Existing event
         emit MemberRemoved(workspaceId, member);
+
+        // Activity history
+        emit ActivityRecorded(
+            workspaceId,
+            msg.sender,
+            4,
+            2,
+            0,
+            member,
+            0,
+            0,
+            "Member removed from workspace"
+        );
     }
 
-    // LEAVE WORKSPACE
+    // ============================================
+    // 12. LEAVE WORKSPACE
+    // ============================================
 
     function leaveWorkspace(
         uint256 workspaceId
@@ -328,10 +462,26 @@ contract WorkspaceManager {
 
         _removeMember(workspaceId, msg.sender);
 
+        // Existing event
         emit MemberLeft(workspaceId, msg.sender);
+
+        // Activity history
+        emit ActivityRecorded(
+            workspaceId,
+            msg.sender,
+            5,
+            2,
+            0,
+            msg.sender,
+            0,
+            0,
+            "Member left workspace"
+        );
     }
 
-    // UPDATE WORKSPACE NAME
+    // ============================================
+    // 13. UPDATE WORKSPACE NAME
+    // ============================================
 
     function updateWorkspaceName(
         uint256 workspaceId,
@@ -341,15 +491,48 @@ contract WorkspaceManager {
         workspaceExists(workspaceId)
         onlyAdminOrOwner(workspaceId)
     {
-        require(bytes(newName).length > 0, "Name cannot be empty");
-        require(bytes(newName).length <= 80, "Name too long");
+        require(
+            bytes(newName).length > 0,
+            "Name cannot be empty"
+        );
+
+        require(
+            bytes(newName).length <= 80,
+            "Name too long"
+        );
+
+        string memory oldName = workspaces[workspaceId].name;
 
         workspaces[workspaceId].name = newName;
 
-        emit WorkspaceUpdated(workspaceId, newName);
+        // Existing event
+        emit WorkspaceUpdated(
+            workspaceId,
+            newName
+        );
+
+        // Activity history
+        emit ActivityRecorded(
+            workspaceId,
+            msg.sender,
+            2,
+            1,
+            workspaceId,
+            address(0),
+            0,
+            0,
+            string.concat(
+                "Workspace renamed from ",
+                oldName,
+                " to ",
+                newName
+            )
+        );
     }
 
-    // TRANSFER OWNERSHIP
+    // ============================================
+    // 14. TRANSFER OWNERSHIP
+    // ============================================
 
     function transferOwnership(
         uint256 workspaceId,
@@ -359,8 +542,15 @@ contract WorkspaceManager {
         workspaceExists(workspaceId)
         onlyWorkspaceOwner(workspaceId)
     {
-        require(newOwner != address(0), "Invalid new owner");
-        require(newOwner != msg.sender, "Already the owner");
+        require(
+            newOwner != address(0),
+            "Invalid new owner"
+        );
+
+        require(
+            newOwner != msg.sender,
+            "Already the owner"
+        );
 
         require(
             memberRoles[workspaceId][newOwner] != Role.None,
@@ -368,20 +558,37 @@ contract WorkspaceManager {
         );
 
         address oldOwner = msg.sender;
+        Role oldNewOwnerRole = memberRoles[workspaceId][newOwner];
 
         memberRoles[workspaceId][newOwner] = Role.Owner;
         memberRoles[workspaceId][oldOwner] = Role.Admin;
 
         workspaces[workspaceId].owner = newOwner;
 
+        // Existing event
         emit OwnershipTransferred(
             workspaceId,
             oldOwner,
             newOwner
         );
+
+        // Activity history
+        emit ActivityRecorded(
+    workspaceId,
+    msg.sender,
+    7,
+    2,
+    0,
+    newOwner,
+    uint256(oldNewOwnerRole),
+    uint256(Role.Owner),
+    "Workspace ownership transferred"
+);
     }
 
-    // GET WORKSPACE
+    // ============================================
+    // 15. GET WORKSPACE
+    // ============================================
 
     function getWorkspace(
         uint256 workspaceId
@@ -395,7 +602,9 @@ contract WorkspaceManager {
         return workspaces[workspaceId];
     }
 
-    // GET MEMBER ROLE
+    // ============================================
+    // 16. GET MEMBER ROLE
+    // ============================================
 
     function getMemberRole(
         uint256 workspaceId,
@@ -409,7 +618,9 @@ contract WorkspaceManager {
         return memberRoles[workspaceId][member];
     }
 
-    // CHECK MEMBER
+    // ============================================
+    // 17. CHECK MEMBER
+    // ============================================
 
     function isMember(
         uint256 workspaceId,
@@ -423,7 +634,9 @@ contract WorkspaceManager {
         return memberRoles[workspaceId][member] != Role.None;
     }
 
-    // GET MEMBER COUNT
+    // ============================================
+    // 18. GET MEMBER COUNT
+    // ============================================
 
     function getMemberCount(
         uint256 workspaceId
@@ -437,7 +650,9 @@ contract WorkspaceManager {
         return workspaceMembers[workspaceId].length;
     }
 
-    // GET MEMBERS WITH PAGINATION
+    // ============================================
+    // 19. GET MEMBERS WITH PAGINATION
+    // ============================================
 
     function getMembers(
         uint256 workspaceId,
@@ -455,7 +670,8 @@ contract WorkspaceManager {
             "Invalid page size"
         );
 
-        address[] storage members = workspaceMembers[workspaceId];
+        address[] storage members =
+            workspaceMembers[workspaceId];
 
         uint256 total = members.length;
 
@@ -469,7 +685,8 @@ contract WorkspaceManager {
             end = total;
         }
 
-        address[] memory result = new address[](end - offset);
+        address[] memory result =
+            new address[](end - offset);
 
         for (uint256 i = offset; i < end; i++) {
             result[i - offset] = members[i];
@@ -478,7 +695,9 @@ contract WorkspaceManager {
         return result;
     }
 
-    // GET MY WORKSPACES
+    // ============================================
+    // 20. GET MY WORKSPACES
+    // ============================================
 
     function getMyWorkspaces()
         external

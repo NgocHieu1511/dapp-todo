@@ -499,5 +499,66 @@
       ],
       "stateMutability": "view",
       "type": "function"
+    },
+    {
+  "anonymous": false,
+  "inputs": [
+    {
+      "indexed": true,
+      "internalType": "uint256",
+      "name": "workspaceId",
+      "type": "uint256"
+    },
+    {
+      "indexed": true,
+      "internalType": "address",
+      "name": "actor",
+      "type": "address"
+    },
+    {
+      "indexed": true,
+      "internalType": "uint8",
+      "name": "action",
+      "type": "uint8"
+    },
+    {
+      "indexed": false,
+      "internalType": "uint8",
+      "name": "targetType",
+      "type": "uint8"
+    },
+    {
+      "indexed": false,
+      "internalType": "uint256",
+      "name": "targetId",
+      "type": "uint256"
+    },
+    {
+      "indexed": false,
+      "internalType": "address",
+      "name": "subject",
+      "type": "address"
+    },
+    {
+      "indexed": false,
+      "internalType": "uint256",
+      "name": "oldValue",
+      "type": "uint256"
+    },
+    {
+      "indexed": false,
+      "internalType": "uint256",
+      "name": "newValue",
+      "type": "uint256"
+    },
+    {
+      "indexed": false,
+      "internalType": "string",
+      "name": "details",
+      "type": "string"
     }
+  ],
+  "name": "ActivityRecorded",
+  "type": "event"
+}
   ]}
