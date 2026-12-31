@@ -167,7 +167,19 @@ Ví dụ:
 TodoList deployed to: 0x...
 ```
 
-Lưu lại địa chỉ Contract để cấu hình cho Frontend nếu dự án yêu cầu.
+Sau khi deploy `WorkspaceManager`, sao chép địa chỉ vào file `.env` ở thư mục gốc:
+
+```env
+WORKSPACE_CONTRACT_ADDRESS=0x...
+```
+
+Sau đó triển khai `WorkspaceTaskManager`:
+
+```bash
+npx hardhat run scripts/deployWorkspaceTask.js --network localhost
+```
+
+Lưu địa chỉ `WorkspaceTaskManager` vào `web/.env` với biến `VITE_WORKSPACE_TASK_CONTRACT_ADDRESS`.
 
 ### Bước 5: Cài đặt và chạy Frontend
 

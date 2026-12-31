@@ -1,114 +1,422 @@
+
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
 contract TodoList {
+
+    // 1. Trạng thái công việc
+    enum Status {
+        Todo,
+        InProgress,
+        Completed
+    }
+
+    // 2. Cấu trúc công việc
     struct Task {
         uint256 id;
         string content;
+        string description;
+        string category;
+
+        uint8 priority;
+        Status status;
         bool completed;
-        bool deleted;
+
+        uint256 deadline;
         uint256 createdAt;
+        uint256 updatedAt;
+
+        address owner;
+        address assignee;
+
+        bool deleted;
     }
 
-    // Mỗi địa chỉ ví có danh sách task riêng
+    // 3. Lưu danh sách Task theo địa chỉ ví
     mapping(address => Task[]) private tasks;
 
-    event TaskCreated(address indexed owner, uint256 indexed id, string content);
-    event TaskToggled(address indexed owner, uint256 indexed id, bool completed);
-    event TaskDeleted(address indexed owner, uint256 indexed id);
-    event TaskUpdated(address indexed owner, uint256 indexed id, string content);
+    // 4. Events
+    event TaskCreated(
+        address indexed owner,
+        uint256 indexed taskId,
+        string content
+    );
 
-    function isContinuation(bytes1 b) private pure returns (bool) {
-        uint8 c = uint8(b);
-        return c >= 0x80 && c <= 0xbf;
+    event TaskUpdated(
+        address indexed owner,
+        uint256 indexed taskId
+    );
+
+    event TaskStatusUpdated(
+        address indexed owner,
+        uint256 indexed taskId,
+        Status status
+    );
+
+    event TaskAssigned(
+        address indexed owner,
+        uint256 indexed taskId,
+        address indexed assignee
+    );
+
+    event TaskDeleted(
+        address indexed owner,
+        uint256 indexed taskId
+    );
+
+    event TaskRestored(
+        address indexed owner,
+        uint256 indexed taskId
+    );
+
+    // 5. Modifier kiểm tra quyền sở hữu
+    modifier onlyTaskOwner(uint256 taskId) {
+        require(
+            taskId < tasks[msg.sender].length,
+            "Task does not exist"
+        );
+
+        require(
+            tasks[msg.sender][taskId].owner == msg.sender,
+            "Not task owner"
+        );
+
+        require(
+            !tasks[msg.sender][taskId].deleted,
+            "Task da bi xoa"
+        );
+
+        _;
     }
 
-    function utf8Length(string memory value) private pure returns (bool valid, uint256 length) {
-        bytes memory s = bytes(value);
-        uint256 i = 0;
+    // 6. Kiểm tra dữ liệu Task
+    function validateTask(
+        string memory content,
+        string memory description,
+        string memory category,
+        uint8 priority,
+        uint256 deadline
+    ) private view {
+        require(
+            bytes(content).length > 0,
+            "Noi dung khong duoc rong"
+        );
 
-        while (i < s.length) {
-            uint8 b0 = uint8(s[i]);
+        require(
+            unicodeLength(content) <= 280,
+            "Toi da 280 ky tu"
+        );
 
-            if (b0 <= 0x7f) {
-                i += 1;
-            } else if (b0 >= 0xc2 && b0 <= 0xdf) {
-                if (i + 2 > s.length || !isContinuation(s[i + 1])) return (false, 0);
-                i += 2;
-            } else if (b0 >= 0xe0 && b0 <= 0xef) {
-                if (i + 3 > s.length || !isContinuation(s[i + 1]) || !isContinuation(s[i + 2])) {
-                    return (false, 0);
-                }
-                uint8 b1 = uint8(s[i + 1]);
-                if ((b0 == 0xe0 && b1 < 0xa0) ||
-                    (b0 == 0xed && b1 > 0x9f) ||
-                    (b0 != 0xe0 && b0 != 0xed && (b1 < 0x80 || b1 > 0xbf))) {
-                    return (false, 0);
-                }
-                i += 3;
-            } else if (b0 >= 0xf0 && b0 <= 0xf4) {
-                if (i + 4 > s.length ||
-                    !isContinuation(s[i + 1]) ||
-                    !isContinuation(s[i + 2]) ||
-                    !isContinuation(s[i + 3])) {
-                    return (false, 0);
-                }
-                uint8 b1 = uint8(s[i + 1]);
-                if ((b0 == 0xf0 && b1 < 0x90) ||
-                    (b0 == 0xf4 && b1 > 0x8f)) {
-                    return (false, 0);
-                }
-                i += 4;
-            } else {
-                return (false, 0);
+        require(
+            bytes(description).length <= 2000,
+            "Description too long"
+        );
+
+        require(
+            bytes(category).length <= 50,
+            "Category too long"
+        );
+
+        require(
+            priority >= 1 && priority <= 3,
+            "Invalid priority"
+        );
+
+        require(
+            deadline == 0 || deadline > block.timestamp,
+            "Invalid deadline"
+        );
+    }
+
+    function unicodeLength(
+        string memory value
+    ) private pure returns (uint256) {
+        bytes memory valueBytes = bytes(value);
+        uint256 length;
+
+        for (uint256 i = 0; i < valueBytes.length; i++) {
+            if ((uint8(valueBytes[i]) & 0xC0) != 0x80) {
+                length++;
             }
-
-            length += 1;
         }
 
-        return (true, length);
+        return length;
     }
 
-    function createTask(string calldata _content) external {
-        require(bytes(_content).length > 0, "Noi dung khong duoc rong");
-        (bool validUtf8, uint256 length) = utf8Length(_content);
-        require(validUtf8, "Noi dung UTF-8 khong hop le");
-        require(length <= 280, "Toi da 280 ky tu");
-
-        uint256 id = tasks[msg.sender].length;
-        tasks[msg.sender].push(Task(id, _content, false, false, block.timestamp));
-        emit TaskCreated(msg.sender, id, _content);
+    // 7. Tạo Task cơ bản
+    // Giữ lại tên hàm cũ để thuận tiện tích hợp.
+    function createTask(
+        string calldata content
+    ) external {
+        _createTask(
+            content,
+            "",
+            "General",
+            2,
+            0
+        );
     }
 
-    function updateTask(uint256 _id, string calldata _content) external {
-        require(_id < tasks[msg.sender].length, "Task khong ton tai");
-        Task storage t = tasks[msg.sender][_id];
-        require(!t.deleted, "Task da bi xoa");
-        require(bytes(_content).length > 0, "Noi dung khong duoc rong");
-        (bool validUtf8, uint256 length) = utf8Length(_content);
-        require(validUtf8, "Noi dung UTF-8 khong hop le");
-        require(length <= 280, "Toi da 280 ky tu");
-
-        t.content = _content;
-        emit TaskUpdated(msg.sender, _id, _content);
+    // 8. Tạo Task đầy đủ thông tin
+    function createTaskAdvanced(
+        string calldata content,
+        string calldata description,
+        string calldata category,
+        uint8 priority,
+        uint256 deadline
+    ) external {
+        _createTask(
+            content,
+            description,
+            category,
+            priority,
+            deadline
+        );
     }
 
-    function toggleTask(uint256 _id) external {
-        require(_id < tasks[msg.sender].length, "Task khong ton tai");
-        Task storage t = tasks[msg.sender][_id];
-        require(!t.deleted, "Task da bi xoa");
-        t.completed = !t.completed;
-        emit TaskToggled(msg.sender, _id, t.completed);
+    function _createTask(
+        string memory content,
+        string memory description,
+        string memory category,
+        uint8 priority,
+        uint256 deadline
+    ) private {
+        validateTask(
+            content,
+            description,
+            category,
+            priority,
+            deadline
+        );
+
+        uint256 taskId = tasks[msg.sender].length;
+
+        tasks[msg.sender].push(
+            Task({
+                id: taskId,
+                content: content,
+                description: description,
+                category: category,
+                priority: priority,
+                status: Status.Todo,
+                completed: false,
+                deadline: deadline,
+                createdAt: block.timestamp,
+                updatedAt: block.timestamp,
+                owner: msg.sender,
+                assignee: msg.sender,
+                deleted: false
+            })
+        );
+
+        emit TaskCreated(
+            msg.sender,
+            taskId,
+            content
+        );
     }
 
-    // Xóa mềm: blockchain không xóa được dữ liệu, chỉ đánh dấu
-    function deleteTask(uint256 _id) external {
-        require(_id < tasks[msg.sender].length, "Task khong ton tai");
-        tasks[msg.sender][_id].deleted = true;
-        emit TaskDeleted(msg.sender, _id);
+    // 9. Cập nhật tiêu đề
+    function updateTask(
+        uint256 taskId,
+        string calldata content
+    ) external onlyTaskOwner(taskId) {
+        require(
+            bytes(content).length > 0,
+            "Noi dung khong duoc rong"
+        );
+
+        require(
+            unicodeLength(content) <= 280,
+            "Toi da 280 ky tu"
+        );
+
+        Task storage task = tasks[msg.sender][taskId];
+
+        task.content = content;
+        task.updatedAt = block.timestamp;
+
+        emit TaskUpdated(msg.sender, taskId);
     }
 
-    function getMyTasks() external view returns (Task[] memory) {
+    // 10. Cập nhật thông tin chi tiết
+    function updateTaskDetails(
+        uint256 taskId,
+        string calldata description,
+        string calldata category,
+        uint8 priority,
+        uint256 deadline
+    ) external onlyTaskOwner(taskId) {
+        require(
+            bytes(description).length <= 2000,
+            "Description too long"
+        );
+
+        require(
+            bytes(category).length <= 50,
+            "Category too long"
+        );
+
+        require(
+            priority >= 1 && priority <= 3,
+            "Invalid priority"
+        );
+
+        require(
+            deadline == 0 || deadline > block.timestamp,
+            "Invalid deadline"
+        );
+
+        Task storage task = tasks[msg.sender][taskId];
+
+        task.description = description;
+        task.category = category;
+        task.priority = priority;
+        task.deadline = deadline;
+        task.updatedAt = block.timestamp;
+
+        emit TaskUpdated(msg.sender, taskId);
+    }
+
+    // 11. Cập nhật trạng thái
+    function updateTaskStatus(
+        uint256 taskId,
+        Status newStatus
+    ) external {
+        require(
+            taskId < tasks[msg.sender].length,
+            "Task does not exist"
+        );
+
+        Task storage task = tasks[msg.sender][taskId];
+
+        require(!task.deleted, "Task deleted");
+
+        require(
+            msg.sender == task.owner ||
+            msg.sender == task.assignee,
+            "Not authorized"
+        );
+
+        task.status = newStatus;
+        task.completed = newStatus == Status.Completed;
+        task.updatedAt = block.timestamp;
+
+        emit TaskStatusUpdated(
+            task.owner,
+            taskId,
+            newStatus
+        );
+    }
+
+    // 12. Tương thích chức năng toggle cũ
+    function toggleTask(
+        uint256 taskId
+    ) external onlyTaskOwner(taskId) {
+        Task storage task = tasks[msg.sender][taskId];
+
+        if (task.status == Status.Completed) {
+            task.status = Status.Todo;
+            task.completed = false;
+        } else {
+            task.status = Status.Completed;
+            task.completed = true;
+        }
+
+        task.updatedAt = block.timestamp;
+
+        emit TaskStatusUpdated(
+            msg.sender,
+            taskId,
+            task.status
+        );
+    }
+
+    // 13. Giao Task cho ví khác
+    function assignTask(
+        uint256 taskId,
+        address assignee
+    ) external onlyTaskOwner(taskId) {
+        require(
+            assignee != address(0),
+            "Invalid assignee"
+        );
+
+        Task storage task = tasks[msg.sender][taskId];
+
+        task.assignee = assignee;
+        task.updatedAt = block.timestamp;
+
+        emit TaskAssigned(
+            msg.sender,
+            taskId,
+            assignee
+        );
+    }
+
+    // 14. Xóa mềm
+    function deleteTask(
+        uint256 taskId
+    ) external onlyTaskOwner(taskId) {
+        Task storage task = tasks[msg.sender][taskId];
+
+        task.deleted = true;
+        task.updatedAt = block.timestamp;
+
+        emit TaskDeleted(msg.sender, taskId);
+    }
+
+    // 15. Khôi phục Task
+    function restoreTask(
+        uint256 taskId
+    ) external {
+        require(
+            taskId < tasks[msg.sender].length,
+            "Task does not exist"
+        );
+
+        Task storage task = tasks[msg.sender][taskId];
+
+        require(
+            task.owner == msg.sender,
+            "Not task owner"
+        );
+
+        require(task.deleted, "Task not deleted");
+
+        task.deleted = false;
+        task.updatedAt = block.timestamp;
+
+        emit TaskRestored(msg.sender, taskId);
+    }
+
+    // 16. Lấy toàn bộ Task của ví
+    function getMyTasks()
+        external
+        view
+        returns (Task[] memory)
+    {
         return tasks[msg.sender];
+    }
+
+    // 17. Lấy chi tiết một Task
+    function getTask(
+        uint256 taskId
+    ) external view returns (Task memory) {
+        require(
+            taskId < tasks[msg.sender].length,
+            "Task does not exist"
+        );
+
+        return tasks[msg.sender][taskId];
+    }
+
+    // 18. Đếm tổng Task
+    function getTaskCount()
+        external
+        view
+        returns (uint256)
+    {
+        return tasks[msg.sender].length;
     }
 }

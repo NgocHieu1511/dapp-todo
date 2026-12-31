@@ -1,16 +1,30 @@
-import { useState, useCallback, useEffect, useRef } from "react";
-import { BrowserProvider, Contract } from "ethers";
-import { CONTRACT_ADDRESS, NETWORK, ABI } from "../config";
 
-export function useTodo() {
-  const [account, setAccount] = useState("");
-  const [contract, setContract] = useState(null);
+import {
+  useState,
+  useCallback,
+  useEffect,
+  useRef,
+} from "react";
+
+import { Contract } from "ethers";
+import {
+  TODO_CONTRACT_ADDRESS,
+  ABI,
+} from "../config";
+
+export function useTodo({ account, signer, isConnected, isCorrectNetwork }) {
   const [tasks, setTasks] = useState([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+
   const sendingRef = useRef(false);
+
+  // Chuyển lỗi thành thông báo dễ hiểu
   const getErrorMessage = (err) => {
-    if (err?.code === "ACTION_REJECTED") return "Bạn đã từ chối giao dịch.";
+    if (err?.code === "ACTION_REJECTED") {
+      return "Bạn đã từ chối giao dịch.";
+    }
+
     return (
       err?.info?.error?.message ||
       err?.error?.message ||
@@ -21,121 +35,201 @@ export function useTodo() {
     );
   };
 
+  // Khởi tạo Contract từ signer của useWallet
+  const contract = signer
+    ? new Contract(TODO_CONTRACT_ADDRESS, ABI, signer)
+    : null;
+
+  // Lấy danh sách công việc
   const loadTasks = useCallback(async (c) => {
-    const raw = await c.getMyTasks();
-    // Chuyển kết quả của ethers (Result, BigInt) sang object JS thường
-    const list = raw
-      .map((t) => ({
-        id: Number(t.id),
-        content: t.content,
-        completed: t.completed,
-        deleted: t.deleted,
-      }))
-      .filter((t) => !t.deleted);
-    setTasks(list);
+    if (!c) return;
+
+    try {
+      const raw = await c.getMyTasks();
+
+      const list = raw
+        .map((t) => ({
+          id: Number(t.id),
+          content: t.content,
+          description: t.description,
+          category: t.category,
+          priority: Number(t.priority),
+          status: Number(t.status),
+          completed: Number(t.status) === 2,
+          deadline: Number(t.deadline),
+          createdAt: Number(t.createdAt),
+          updatedAt: Number(t.updatedAt),
+          owner: t.owner,
+          assignee: t.assignee,
+          deleted: t.deleted,
+        }))
+        .filter((t) => !t.deleted);
+
+      setTasks(list);
+    } catch (err) {
+      console.error("Load tasks error:", err);
+      setStatus("Không thể tải danh sách công việc: " + getErrorMessage(err));
+    }
   }, []);
 
-  const switchNetwork = async () => {
-    try {
-      await window.ethereum.request({
-        method: "wallet_switchEthereumChain",
-        params: [{ chainId: NETWORK.chainId }],
-      });
-    } catch (err) {
-      // 4902 = mạng chưa có trong MetaMask -> thêm mới
-      if (err.code === 4902) {
-        await window.ethereum.request({
-          method: "wallet_addEthereumChain",
-          params: [NETWORK],
-        });
-      } else {
-        throw err;
-      }
-    }
-  };
-
-  const connect = useCallback(async () => {
-    if (!window.ethereum) {
-      setStatus("Hãy cài MetaMask trước.");
+  // Tự tải lại khi ví hoặc mạng thay đổi
+  useEffect(() => {
+    if (!isConnected || !isCorrectNetwork || !signer || !account) {
+      setTasks([]);
       return;
     }
-    try {
-      setStatus("Đang kết nối...");
-      await window.ethereum.request({ method: "eth_requestAccounts" });
-      await switchNetwork();
 
-      const provider = new BrowserProvider(window.ethereum);
-      const signer = await provider.getSigner();
-      const c = new Contract(CONTRACT_ADDRESS, ABI, signer);
+    const c = new Contract(TODO_CONTRACT_ADDRESS, ABI, signer);
 
-      setAccount(await signer.getAddress());
-      setContract(c);
-      await loadTasks(c);
-      setStatus("");
-    } catch (err) {
-      setStatus("Lỗi kết nối: " + (err.shortMessage || err.message));
-      
-    }
-  }, [loadTasks]);
+    loadTasks(c);
+  }, [
+    account,
+    signer,
+    isConnected,
+    isCorrectNetwork,
+    loadTasks,
+  ]);
 
-  // Hàm chung để gửi giao dịch ghi dữ liệu
+  // Hàm chung để gửi giao dịch
   const run = useCallback(
     async (fn, msg) => {
-      if (!contract || sendingRef.current) return false;
+      if (
+        !signer ||
+        !isConnected ||
+        !isCorrectNetwork ||
+        sendingRef.current
+      ) {
+        return false;
+      }
+
       sendingRef.current = true;
       setBusy(true);
+
       try {
+        const c = new Contract(
+          TODO_CONTRACT_ADDRESS,
+          ABI,
+          signer
+        );
+
         setStatus(msg + " (hãy xác nhận trong MetaMask)");
-        // Không ép hoặc chặn nonce thủ công; để MetaMask quản lý nonce cho ví.
-        const tx = await fn(contract);
+
+        const tx = await fn(c);
+
         setStatus("Đang chờ giao dịch vào block...");
+
         await tx.wait(1);
-        await loadTasks(contract);
+
+        await loadTasks(c);
+
         setStatus("");
+
         return true;
       } catch (err) {
         console.error(err);
+
         const detail = getErrorMessage(err);
+
         const nonceMismatch =
-          /nonce\s+(too\s+high|too\s+low)|nonce.*mismatch|expected nonce/i.test(detail);
+          /nonce\s+(too\s+high|too\s+low)|nonce.*mismatch|expected nonce/i.test(
+            detail
+          );
 
         setStatus(
           nonceMismatch
-            ? "Nonce của MetaMask bị lệch. Vào MetaMask > Settings > Advanced > Clear activity tab data cho mạng Hardhat Local, rồi tải lại trang."
+            ? "Nonce của MetaMask bị lệch. Hãy kiểm tra lại tài khoản và mạng Hardhat Local."
             : "Thất bại: " + detail
         );
+
         return false;
       } finally {
         sendingRef.current = false;
         setBusy(false);
       }
     },
-    [contract, loadTasks]
+    [
+      signer,
+      isConnected,
+      isCorrectNetwork,
+      loadTasks,
+    ]
   );
 
-  const addTask = (content) =>
-    run((c) => c.createTask(content), "Đang thêm");
-  const updateTask = (id, content) =>
-    run((c) => c.updateTask(id, content), "Đang sửa");
-  const toggleTask = (id) =>
-    run((c) => c.toggleTask(id), "Đang cập nhật");
-  const deleteTask = (id) =>
-    run((c) => c.deleteTask(id), "Đang xóa");
+  // Thêm công việc
+  const addTask = useCallback(
+    (content) =>
+      run(
+        (c) => c.createTask(content),
+        "Đang thêm công việc"
+      ),
+    [run]
+  );
 
-  // Tự kết nối lại nếu trang đã được cấp quyền trước đó
-  useEffect(() => {
-    if (!window.ethereum) return;
-    window.ethereum.request({ method: "eth_accounts" }).then((accs) => {
-      if (accs.length) connect();
-    });
-    const reload = () => window.location.reload();
-    window.ethereum.on("accountsChanged", reload);
-    window.ethereum.on("chainChanged", reload);
-    return () => {
-      window.ethereum.removeListener("accountsChanged", reload);
-      window.ethereum.removeListener("chainChanged", reload);
-    };
-  }, [connect]);
+  // Sửa công việc
+  const updateTask = useCallback(
+    (id, content) =>
+      run(
+        (c) => c.updateTask(id, content),
+        "Đang sửa công việc"
+      ),
+    [run]
+  );
 
-  return { account, tasks, status, busy, connect, addTask, updateTask, toggleTask, deleteTask };
+  // Hoàn thành công việc
+  const toggleTask = useCallback(
+    (id) =>
+      run(
+        (c) => c.toggleTask(id),
+        "Đang cập nhật công việc"
+      ),
+    [run]
+  );
+
+  // Xóa công việc
+  const deleteTask = useCallback(
+    (id) =>
+      run(
+        (c) => c.deleteTask(id),
+        "Đang xóa công việc"
+      ),
+    [run]
+  );
+
+  const refreshTasks = useCallback(async () => {
+    if (
+      !signer ||
+      !isConnected ||
+      !isCorrectNetwork ||
+      !account
+    ) {
+      setTasks([]);
+      return;
+    }
+
+    const c = new Contract(
+      TODO_CONTRACT_ADDRESS,
+      ABI,
+      signer
+    );
+
+    await loadTasks(c);
+  }, [
+    signer,
+    isConnected,
+    isCorrectNetwork,
+    account,
+    loadTasks,
+  ]);
+
+  return {
+    tasks,
+    status,
+    busy,
+    loadTasks: refreshTasks,
+    addTask,
+    updateTask,
+    toggleTask,
+    deleteTask,
+    refreshTasks,
+  };
 }
